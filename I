@@ -1,0 +1,65 @@
+const express = require("express");
+const sqlite3 = require("sqlite3").verbose();
+const cors = require("cors");
+const bodyParser = require("body-parser");
+
+const app = express();
+app.use(cors());
+app.use(bodyParser.json());
+
+// База данных SQLite
+const db = new sqlite3.Database("./casino.db");
+
+// Создаём таблицу пользователей
+db.run(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE,
+    balance INTEGER DEFAULT 1000
+  )
+`);
+
+// Регистрация
+app.post("/register", (req, res) => {
+  const { username } = req.body;
+  db.run("INSERT OR IGNORE INTO users (username) VALUES (?)", [username], (err) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ message: "User registered", username });
+  });
+});
+
+// Получение данных пользователя
+app.get("/user/:username", (req, res) => {
+  const { username } = req.params;
+  db.get("SELECT * FROM users WHERE username = ?", [username], (err, row) => {
+    if (err) return res.status(500).json({ error: err.message });
+    if (!row) return res.status(404).json({ error: "User not found" });
+    res.json(row);
+  });
+});
+
+// Простая игра Crash
+app.post("/crash", (req, res) => {
+  const { username, bet } = req.body;
+  const crashPoint = Math.random() * 5; // коэффициент до 5х
+  const userPoint = Math.random() * 5;  // игрок остановился случайно
+  let result = "lose";
+  let win = 0;
+
+  db.get("SELECT * FROM users WHERE username = ?", [username], (err, user) => {
+    if (!user) return res.status(404).json({ error: "User not found" });
+    if (user.balance < bet) return res.status(400).json({ error: "Not enough balance" });
+
+    if (userPoint < crashPoint) {
+      result = "win";
+      win = bet * 2; // простой выигрыш = х2
+    }
+
+    const newBalance = user.balance - bet + win;
+    db.run("UPDATE users SET balance = ? WHERE username = ?", [newBalance, username]);
+
+    res.json({ result, crashPoint: crashPoint.toFixed(2), win, balance: newBalance });
+  });
+});
+
+app.listen(4000, () => console.log("Backend running on port 4000"));
